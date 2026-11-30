@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>订阅审计小管家 — 揪出悄悄扣钱的自动续费</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--blue:#1677ff;--blue-d:#0e5fd6;--bg:#f2f5fa;--card:#fff;--ink:#1a2333;--mut:#667085;--line:#e6ebf2;--red:#e5484d;--red-bg:#fff1f1;--amber:#b7791f;--amber-bg:#fff8e6;--green:#1a7f37;--green-bg:#e9f7ef}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{background:linear-gradient(135deg,#0e5fd6,#1677ff 55%,#38b6ff);color:#fff;padding:26px 18px 20px}
+header h1{font-size:23px;letter-spacing:.5px}
+header p{font-size:13.5px;opacity:.92;margin-top:6px}
+header.tag{display:inline-block;margin-top:10px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.35);border-radius:20px;padding:3px 12px;font-size:12px}
+main{max-width:720px;margin:0 auto;padding:14px 14px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(16,24,40,.05)}
+.card h2{font-size:16px;margin-bottom:4px}
+.card.sub{font-size:12.5px;color:var(--mut);margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{background:var(--bg);border-radius:10px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-size:19px;color:var(--blue)}
+.stat span{font-size:11.5px;color:var(--mut)}
+.stat.red b{color:var(--red)}
+.big{font-size:15px;margin-top:10px;background:var(--red-bg);border:1px dashed #f3b0b2;border-radius:10px;padding:10px 12px}
+.big b{color:var(--red);font-size:18px}
+.btn{display:inline-block;border:0;border-radius:10px;padding:11px 18px;font-size:15px;cursor:pointer;background:var(--blue);color:#fff;font-weight:600}
+.btn:active{opacity:.85}
+.btn.ghost{background:#fff;color:var(--blue);border:1.5px solid var(--blue)}
+.btn.soft{background:#eaf2ff;color:var(--blue-d)}
+.btn.danger{background:var(--red)}
+.btn.small{padding:7px 12px;font-size:13px;border-radius:8px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+textarea{width:100%;min-height:96px;border:1.5px solid var(--line);border-radius:10px;padding:10px;font-size:14px;font-family:inherit;resize:vertical}
+textarea:focus{outline:2px solid #bcd8ff;border-color:var(--blue)}
+input[type=text],input[type=number],input[type=date],select{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:10px;font-size:14px;font-family:inherit}
+input:focus,select:focus{outline:2px solid #bcd8ff;border-color:var(--blue)}
+label{font-size:13px;color:var(--mut);display:block;margin:8px 0 4px}
+.hint{font-size:12.5px;color:var(--mut);margin-top:8px}
+.warn{font-size:12.5px;color:var(--amber);background:var(--amber-bg);border-radius:8px;padding:8px 10px;margin-top:8px}
+.pill{display:inline-block;font-size:11.5px;border-radius:20px;padding:2px 9px;font-weight:600}
+.pill.zombie{background:var(--red-bg);color:var(--red)}
+.pill.low{background:var(--amber-bg);color:var(--amber)}
+.pill.ok{background:var(--green-bg);color:var(--green)}
+.pill.soon{background:#eef4ff;color:var(--blue-d)}
+.pill.unknown{background:#eef1f5;color:var(--mut)}
+.sub-item{border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:10px}
+.sub-item.zombie{border-color:#f3b0b2;background:#fffafa}
+.sub-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.sub-head.name{font-size:16px;font-weight:700}
+.sub-head.cat{font-size:12px;color:var(--mut)}
+.sub-head.price{font-size:18px;font-weight:700;color:var(--blue);white-space:nowrap}
+.sub-head.price small{font-size:12px;color:var(--mut);font-weight:400}
+.sub-meta{font-size:13px;color:var(--mut);margin-top:6px}
+.sub-meta b{color:var(--ink)}
+.sub-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sub-actions.btn{padding:8px 13px;font-size:13px}
+.empty{text-align:center;color:var(--mut);font-size:14px;padding:22px 0}
+.empty.big-emoji{font-size:34px;display:block;margin-bottom:6px}
+.modal-bg{position:fixed;inset:0;background:rgba(10,20,40,.5);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.modal-bg.open{display:flex}
+.modal{background:#fff;border-radius:16px 16px 0 0;width:100%;max-width:720px;max-height:85vh;overflow:auto;padding:20px 18px 28px}
+.modal h3{font-size:17px;margin-bottom:4px}
+.modal ol{margin:12px 0 12px 20px;font-size:14.5px}
+.modal ol li{margin-bottom:9px}
+.modal.chan{font-size:12px;color:var(--mut);margin-top:14px}
+.steps-note{font-size:12.5px;color:var(--mut);background:var(--bg);border-radius:8px;padding:8px 10px;margin-top:10px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1a2333;color:#fff;padding:10px 18px;border-radius:24px;font-size:14px;display:none;z-index:99;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+pre.report{white-space:pre-wrap;font-family:inherit;font-size:14px;background:var(--bg);border-radius:10px;padding:12px}
+footer{text-align:center;color:var(--mut);font-size:12px;padding:8px 0 30px}
+.kbd-note{font-size:12px;color:var(--mut)}
+details{font-size:13.5px;color:var(--mut)}
+details summary{cursor:pointer;color:var(--blue-d);font-size:13.5px}
+.filelabel{display:inline-block}
+input[type=file]{display:none}
+.progress{height:6px;background:#e6ebf2;border-radius:3px;overflow:hidden;margin-top:8px}
+.progress i{display:block;height:100%;background:var(--blue);width:0%}
+@media(max-width:480px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<h1>🔍 订阅审计小管家</h1>
+<p>帮你揪出所有悄悄扣钱的自动续费 — 一个月白白花掉多少钱，一目了然。</p>
+<span class="tag">认领支付宝许愿池愿望 · 372 人想要「帮我揪出悄悄扣钱的自动续费」</span>
+</header>
+<main>
+
+<!-- 总览 -->
+<section class="card" id="dash">
+<h2>📊 本月订阅总账</h2>
+<div class="sub">按你已导入的订阅计算 · 数据只保存在本机浏览器，不上传服务器</div>
+<div class="stats">
+<div class="stat"><b id="stCount">0</b><span>订阅项</span></div>
+<div class="stat"><b id="stMonth">¥0</b><span>每月合计</span></div>
+<div class="stat"><b id="stYear">¥0</b><span>一年合计</span></div>
+<div class="stat red"><b id="stZombie">0</b><span>僵尸订阅</span></div>
+</div>
+<div class="big" id="stSave" style="display:none">💸 僵尸订阅每月白扣 <b id="stSaveAmt">¥0</b>，一年就是 <b id="stSaveYear">¥0</b> — 退订后省下来够吃好几顿火锅。</div>
+<div class="hint" id="stEmpty">还没有订阅数据 👇 先从下面导入账单，或点“用演示账单体验”。</div>
+</section>
+
+<!-- 到期提醒 -->
+<section class="card" id="remindCard" style="display:none">
+<h2>⏰ 到期提醒</h2>
+<div class="sub">3 天内要续费的订阅，记得先决定用不用再续</div>
+<div id="remindList"></div>
+<div class="btnrow">
+<button class="btn soft small" id="btnNotify">🔔 开启浏览器到期提醒</button>
+</div>
+<div class="hint">提醒在你打开本页时显示；开启浏览器通知后，即使页面在后台也能收到到期提醒（需浏览器支持）。</div>
+</section>
+
+<!-- 导入 -->
+<section class="card">
+<h2>📥 导入账单，自动识别订阅</h2>
+<div class="sub">三种方式任选其一：拍照识别 / 粘贴扣费短信或账单文字 / 手动添加</div>
+<div class="btnrow">
+<label class="btn filelabel" for="photoInput">📷 拍照上传账单</label>
+<input type="file" id="photoInput" accept="image/*">
+<button class="btn ghost" id="btnDemo">✨ 用演示账单体验</button>
+</div>
+<div id="ocrBox" style="display:none">
+<div class="hint" id="ocrStatus">正在识别图片…</div>
+<div class="progress"><i id="ocrBar"></i></div>
+</div>
+<div class="warn" id="ocrWarn" style="display:none"></div>
+<label for="pasteBox">粘贴账单文字 / 扣费短信（可多条一起贴）</label>
+<textarea id="pasteBox" placeholder="例如：&#10;2026-11-15 爱奇艺黄金VIP连续包月 自动续费 ¥25.00&#10;2026-11-12 腾讯视频VIP ¥25.00&#10;您有一笔 ¥15.00 的哔哩哔哩大会员扣款"></textarea>
+<div class="btnrow">
+<button class="btn" id="btnParse">🔍 识别订阅</button>
+<button class="btn soft" id="btnClearPaste">清空</button>
+</div>
+<div class="hint">识别原理：图片用 Tesseract.js（LSTM 神经网络 OCR 引擎）在本机识别文字，再由本地订阅规则库匹配订阅名称、金额和日期；账单文字直接由规则库解析。识别不到的项目可以手动添加。</div>
+</section>
+
+<!-- 手动添加 -->
+<section class="card">
+<h2>➕ 手动添加订阅</h2>
+<details>
+<summary>展开手动添加表单</summary>
+<label for="mName">订阅名称</label>
+<input type="text" id="mName" placeholder="如：爱奇艺 / 腾讯视频 / 百度网盘">
+<label for="mPrice">每月费用（元）</label>
+<input type="number" id="mPrice" min="0" step="0.01" placeholder="如：25">
+<label for="mRenew">下次续费日期</label>
+<input type="date" id="mRenew">
+<label for="mLast">最近一次使用日期（不知道可留空，留空则不参与僵尸判定）</label>
+<input type="date" id="mLast">
+<div class="btnrow"><button class="btn" id="btnAdd">添加订阅</button></div>
+</details>
+</section>
+
+<!-- 僵尸订阅 -->
+<section class="card" id="zombieCard" style="display:none">
+<h2>🧟 僵尸订阅 — 长期不用还在扣钱</h2>
+<div class="sub">超过 90 天没用过、但每月还在自动续费的订阅。退订它们，钱马上省下来。</div>
+<div id="zombieList"></div>
+<div class="btnrow">
+<button class="btn danger" id="btnZombiePlan">📋 一键生成退订清单</button>
+</div>
+<div id="zombiePlan" style="display:none;margin-top:12px"></div>
+</section>
+
+<!-- 全部订阅 -->
+<section class="card">
+<h2>🗂 全部订阅</h2>
+<div class="sub">点「退订步骤」查看精确到每一步的退订路径；点「今天用过」更新最后使用日期</div>
+<div id="subList">
+<div class="empty"><span class="big-emoji">🗂️</span>还没有订阅<br>导入账单或手动添加后，这里会列出你的每一项订阅</div>
+</div>
+</section>
+
+<!-- 月度账单 -->
+<section class="card">
+<h2>🧾 每月订阅账单</h2>
+<div class="sub">每月 1 号来这里生成一份上月账单，也随时可以生成本月账单</div>
+<div class="btnrow">
+<button class="btn" id="btnReport">生成本月账单</button>
+<button class="btn soft" id="btnCopyReport" style="display:none">📋 复制账单文字</button>
+</div>
+<div id="reportBox" style="display:none;margin-top:12px"><pre class="report" id="reportText"></pre></div>
+</section>
+
+<!-- 数据管理 -->
+<section class="card">
+<h2>⚙️ 数据管理</h2>
+<div class="btnrow">
+<button class="btn soft small" id="btnExport">⬇️ 导出我的订阅数据（JSON）</button>
+<button class="btn ghost small" id="btnClearAll">🗑 清空全部数据</button>
+</div>
+<div class="hint">你的订阅数据只存在这台设备的浏览器本地存储里，不会上传到任何服务器。换设备使用请先导出再导入（导入时把 JSON 文件内容粘贴到上方账单框识别，或直接覆盖本地存储——见下方说明）。</div>
+</section>
+</main>
+
+<!-- 退订步骤弹窗 -->
+<div class="modal-bg" id="modalBg">
+<div class="modal">
+<h3 id="modalTitle">退订步骤</h3>
+<div class="sub" id="modalSub" style="color:var(--mut);font-size:13px"></div>
+<div id="modalBody"></div>
+<div class="steps-note">⚠️ 各 App 界面会更新，路径以 App 内实际显示为准；退订后当期会员权益一般保留到已付费周期结束，钱不会白扣下个月。</div>
+<div class="btnrow"><button class="btn" id="modalClose">知道了</button></div>
+</div>
+</div>
+
+<div class="toast" id="toast"></div>
+<footer>订阅审计小管家 · 为支付宝「智能体涌现奖」2026 首轮制作<br>数据仅保存在本机 · 退订路径为通用指引，以各 App 实际界面为准</footer>
+<script>
+/* ============ 订阅知识库：名称 / 别名 / 参考月费 / 分类 / 可退订渠道 ============ */
+const KB=[
+{name:"爱奇艺",aliases:["爱奇艺","iQIYI"],price:25,cat:"视频",via:["alipay","wechat","apple","app"]},
+{name:"腾讯视频",aliases:["腾讯视频"],price:25,cat:"视频",via:["alipay","wechat","apple","app"]},
+{name:"优酷",aliases:["优酷","优酷视频"],price:25,cat:"视频",via:["alipay","wechat","apple","app"]},
+{name:"芒果TV",aliases:["芒果TV","芒果"],price:22,cat:"视频",via:["alipay","wechat","apple","app"]},
+{name:"咪咕视频",aliases:["咪咕视频","咪咕"],price:15,cat:"视频",via:["alipay","wechat","app"]},
+{name:"哔哩哔哩大会员",aliases:["哔哩哔哩大会员","哔哩哔哩","B站","bilibili"],price:15,cat:"视频",via:["alipay","wechat","apple","app"]},
+{name:"QQ音乐",aliases:["QQ音乐","QQ音乐豪华绿钻","绿钻"],price:15,cat:"音乐",via:["alipay","wechat","apple","app"]},
+{name:"网易云音乐",aliases:["网易云音乐","网易云"],price:15,cat:"音乐",via:["alipay","wechat","apple","app"]},
+{name:"酷狗音乐",aliases:["酷狗音乐","酷狗"],price:15,cat:"音乐",via:["alipay","wechat","apple","app"]},
+{name:"微信读书",aliases:["微信读书"],price:19,cat:"阅读",via:["wechat","apple","app"]},
+{name:"喜马拉雅",aliases:["喜马拉雅","喜马拉雅VIP"],price:18,cat:"阅读",via:["alipay","wechat","apple","app"]},
+{name:"知乎盐选",aliases:["知乎盐选","知乎","盐选"],price:19,cat:"阅读",via:["alipay","wechat","apple","app"]},
+{name:"樊登读书",aliases:["樊登读书","樊登"],price:25,cat:"阅读",via:["alipay","wechat","app"]},
+{name:"百度网盘",aliases:["百度网盘","百度网盘超级会员"],price:30,cat:"网盘工具",via:["alipay","wechat","apple","app"]},
+{name:"夸克网盘",aliases:["夸克网盘","夸克"],price:20,cat:"网盘工具",via:["alipay","wechat","apple","app"]},
+{name:"迅雷会员",aliases:["迅雷会员","迅雷"],price:20,cat:"网盘工具",via:["alipay","wechat","app"]},
+{name:"WPS会员",aliases:["WPS会员","WPS"],price:30,cat:"网盘工具",via:["alipay","wechat","apple","app"]},
+{name:"淘宝省钱卡",aliases:["淘宝省钱卡","省钱卡","淘宝"],price:8.8,cat:"购物外卖",via:["alipay","app"]},
+{name:"京东PLUS",aliases:["京东PLUS","京东","PLUS会员"],price:15,cat:"购物外卖",via:["wechat","app"]},
+{name:"美团神会员",aliases:["美团神会员","美团","神会员"],price:15,cat:"购物外卖",via:["wechat","app"]},
+{name:"饿了么超级吃货卡",aliases:["饿了么超级吃货卡","饿了么","吃货卡"],price:20,cat:"购物外卖",via:["alipay","app"]},
+{name:"拼多多省钱月卡",aliases:["拼多多省钱月卡","拼多多"],price:8,cat:"购物外卖",via:["wechat","app"]},
+{name:"Keep会员",aliases:["Keep会员","Keep"],price:19,cat:"健身",via:["alipay","wechat","apple","app"]},
+{name:"iCloud+",aliases:["iCloud","iCloud+","苹果云"],price:6,cat:"海外服务",via:["apple"]},
+{name:"Apple Music",aliases:["Apple Music"],price:11,cat:"海外服务",via:["apple"]},
+{name:"Netflix",aliases:["Netflix","网飞","奈飞"],price:63,cat:"海外服务",via:["app"]},
+{name:"Spotify",aliases:["Spotify"],price:58,cat:"海外服务",via:["app"]},
+{name:"YouTube Premium",aliases:["YouTube Premium","YouTube","油管"],price:40,cat:"海外服务",via:["app"]},
+{name:"ChatGPT Plus",aliases:["ChatGPT Plus","ChatGPT","GPT Plus"],price:149,cat:"AI工具",via:["app"]}
+];
+const CHAN_NAME={alipay:"支付宝自动扣款",wechat:"微信自动续费",apple:"苹果 App Store 订阅",app:"App 内退订"};
+function cancelSteps(name,chan){
+  const n=name;
+  if(chan==="alipay")return["打开支付宝 App","点右下角「我的」→ 右上角「设置」","「支付设置」→「免密支付 / 自动扣款」","在列表里找到「"+n+"」","点「关闭服务」并确认"];
+  if(chan==="wechat")return["打开微信","点「我」→「服务」→「钱包」","「支付设置」→「免密支付 / 自动续费」","在列表里找到「"+n+"」","点「关闭扣费服务」并确认"];
+  if(chan==="apple")return["打开 iPhone「设置」","点顶部的 Apple ID（你的名字）","点「订阅」","在列表里找到「"+n+"」","点「取消订阅」并确认"];
+  return["打开「"+n+"」App","点「我的」→「会员中心」或「设置」","找「自动续费管理 / 管理自动续费」","找到当前套餐，点「取消自动续费」并确认"];
+}
+function kbLookup(name){return KB.find(k=>k.name===name)||null;}
+
+/* ============ 账单解析器：文字 → 订阅记录 ============ */
+function fmtDate(d){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),dd=String(d.getDate()).padStart(2,"0");return y+"-"+m+"-"+dd;}
+function parseDayOfMonth(text){
+  // 匹配 2026-11-15 / 2026/11/15 / 2026年11月15日 / 11月15日
+  let m=text.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if(m)return{month:+m[2],day:+m[3]};
+  m=text.match(/(\d{1,2})月(\d{1,2})日/);
+  if(m)return{month:+m[1],day:+m[2]};
+  return null;
+}
+function nextRenewal(day){
+  // 月付订阅：下次续费是最近的、还没过的该日期（本月已过则下月）
+  const now=new Date();
+  let d=new Date(now.getFullYear(),now.getMonth(),Math.min(day,28));
+  if(d<=now)d=new Date(now.getFullYear(),now.getMonth()+1,Math.min(day,28));
+  return d;
+}
+function parseAmount(line,nameIdx){
+  // 在名称附近找金额：优先名称之后的 ¥xx / xx元
+  const after=line.slice(nameIdx);
+  let m=after.match(/[¥￥](\d+(?:\.\d{1,2})?)/)||after.match(/(\d+(?:\.\d{1,2})?)元/);
+  if(m)return parseFloat(m[1]);
+  const before=line.slice(0,nameIdx);
+  m=before.match(/[¥￥](\d+(?:\.\d{1,2})?)/)||before.match(/(\d+(?:\.\d{1,2})?)元/);
+  return m?parseFloat(m[1]):null;
+}
+function parseBillText(text){
+  const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+  const found=new Map();
+  for(const line of lines){
+    // 按别名长度从长到短匹配，避免“芒果”抢在“芒果TV”前面
+    const cands=[];
+    KB.forEach(k=>k.aliases.forEach(a=>{const i=line.indexOf(a);if(i>=0)cands.push({k,a,i});}));
+    if(!cands.length)continue;
+    cands.sort((x,y)=>(y.a.length-x.a.length)||(x.i-y.i));
+    const best=cands[0];
+    if(found.has(best.k.name))continue;
+    const amt=parseAmount(line,best.i);
+    const dm=parseDayOfMonth(line);
+    found.set(best.k.name,{
+      name:best.k.name,cat:best.k.cat,
+      price:amt!==null?amt:best.k.price,
+      priceFromText:amt!==null,
+      renew:dm?fmtDate(nextRenewal(dm.day)):fmtDate(new Date(Date.now()+30*864e5)),
+      renewEstimated:!dm,
+      lastUsed:null,source:"bill"
+    });
+  }
+  return [...found.values()];
+}
+
+/* ============ 演示账单：同一份示例文字走同一解析器，再叠加使用日期 ============ */
+function demoBillText(){
+  return [
+"支付宝账单（演示账单 · 仅供体验功能）",
+"2026-11-15 爱奇艺黄金VIP连续包月 自动续费 ¥25.00",
+"2026-11-12 腾讯视频VIP连续包月 ¥25.00",
+"2026-11-10 哔哩哔哩大会员 ¥15.00",
+"2026-11-08 百度网盘超级会员 ¥30.00",
+"2026-10-20 喜马拉雅VIP ¥18.00",
+"2026-11-05 QQ音乐豪华绿钻 ¥15.00",
+"2026-11-01 芒果TV会员 ¥22.00",
+"2026-10-28 淘宝省钱卡 ¥8.80"
+  ].join("\n");
+}
+function demoUsageOffsets(){ // 相对今天的天数，演示僵尸判定
+  return {"爱奇艺":2,"腾讯视频":112,"哔哩哔哩大会员":10,"百度网盘":90,"喜马拉雅":168,"QQ音乐":5,"芒果TV":133,"淘宝省钱卡":1};
+}
+
+/* ============ 状态管理（localStorage，只存本机） ============ */
+const LS_KEY="subAuditor.v1";
+let subs=[];
+function loadSubs(){try{subs=JSON.parse(localStorage.getItem(LS_KEY)||"[]");}catch(e){subs=[];}}
+function saveSubs(){try{localStorage.setItem(LS_KEY,JSON.stringify(subs));}catch(e){}}
+function daysBetween(a,b){return Math.floor((new Date(a+"T00:00:00")-new Date(b+"T00:00:00"))/864e5);}
+function todayStr(){return fmtDate(new Date());}
+function subStatus(s){
+  const now=todayStr();
+  const renewIn=daysBetween(s.renew,now);
+  if(s.lastUsed){
+    const idle=daysBetween(now,s.lastUsed);
+    if(idle>90)return{key:"zombie",label:"🧟 僵尸订阅 · 已 "+idle+" 天没用",idle};
+    if(idle>30)return{key:"low",label:"😴 低频 · 已 "+idle+" 天没用",idle};
+  }
+  if(renewIn>=0&&renewIn<=3)return{key:"soon",label:"⏰ "+renewIn+" 天后续费",renewIn};
+  if(s.lastUsed)return{key:"ok",label:"✅ 在用 · "+daysBetween(now,s.lastUsed)+" 天前用过"};
+  return{key:"unknown",label:"❓ 使用情况待确认"};
+}
+function stats(){
+  const month=subs.reduce((a,s)=>a+s.price,0);
+  const zombies=subs.filter(s=>subStatus(s).key==="zombie");
+  const zAmt=zombies.reduce((a,s)=>a+s.price,0);
+  return{count:subs.length,month,year:month*12,zombies:zombies.length,zAmt,zYear:zAmt*12};
+}
+</script>
+<script>
+/* ============ 渲染 ============ */
+const $=id=>document.getElementById(id);
+function toast(msg){const t=$("toast");t.textContent=msg;t.style.display="block";setTimeout(()=>t.style.display="none",2600);}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function render(){
+const st=stats();
+$("stCount").textContent=st.count;
+$("stMonth").textContent="¥"+st.month.toFixed(2).replace(/\.00$/,"");
+$("stYear").textContent="¥"+st.year.toFixed(0);
+$("stZombie").textContent=st.zombies;
+$("stSave").style.display=st.zombies>0?"block":"none";
+$("stSaveAmt").textContent="¥"+st.zAmt.toFixed(2).replace(/\.00$/,"");
+$("stSaveYear").textContent="¥"+st.zYear.toFixed(0);
+$("stEmpty").style.display=st.count===0?"block":"none";
+// 到期提醒
+const soon=subs.filter(s=>{const d=daysBetween(s.renew,todayStr());return d>=0&&d<=3;})
+.sort((a,b)=>daysBetween(a.renew,todayStr())-daysBetween(b.renew,todayStr()));
+$("remindCard").style.display=soon.length?"block":"none";
+$("remindList").innerHTML=soon.map(s=>{
+const d=daysBetween(s.renew,todayStr());
+return `<div class="sub-item"><div class="sub-head"><div><div class="name">${esc(s.name)}</div><div class="cat">${esc(s.cat)} · ${d===0?"今天":d+" 天后"}续费（${esc(s.renew)}）</div></div><div class="price">¥${s.price}<small>/月</small></div></div>
+<div class="sub-actions"><button class="btn soft" onclick="showSteps('${esc(s.name)}')">退订步骤</button><button class="btn ghost" onclick="markUsed('${esc(s.name)}')">今天用过</button></div></div>`;
+}).join("");
+// 僵尸订阅
+const zombies=subs.filter(s=>subStatus(s).key==="zombie");
+$("zombieCard").style.display=zombies.length?"block":"none";
+$("zombieList").innerHTML=zombies.map(s=>{
+const stt=subStatus(s);
+return `<div class="sub-item zombie"><div class="sub-head"><div><div class="name">${esc(s.name)}</div><div class="cat">${esc(s.cat)} · ${stt.label}</div></div><div class="price">¥${s.price}<small>/月</small></div></div>
+<div class="sub-actions"><button class="btn danger" onclick="showSteps('${esc(s.name)}')">查看退订步骤</button><button class="btn ghost" onclick="markUsed('${esc(s.name)}')">其实还在用</button></div></div>`;
+}).join("");
+// 全部订阅
+if(!subs.length){
+$("subList").innerHTML=`<div class="empty"><span class="big-emoji">🗂️</span>还没有订阅<br>导入账单或手动添加后，这里会列出你的每一项订阅</div>`;
+}else{
+const order={zombie:0,soon:1,low:2,unknown:3,ok:4};
+const sorted=[...subs].sort((a,b)=>order[subStatus(a).key]-order[subStatus(b).key]);
+$("subList").innerHTML=sorted.map(s=>{
+const stt=subStatus(s);
+const pillCls={zombie:"zombie",low:"low",ok:"ok",soon:"soon",unknown:"unknown"}[stt.key];
+const renewIn=daysBetween(s.renew,todayStr());
+const renewTxt=renewIn<0?"已过期":renewIn===0?"今天续费":renewIn+" 天后续费";
+const lastTxt=s.lastUsed?("最近使用："+s.lastUsed+"（"+daysBetween(todayStr(),s.lastUsed)+" 天前）"):"最近使用：未记录";
+const priceNote=s.priceFromText?"":"（参考价，未在账单中找到金额）";
+return `<div class="sub-item ${stt.key==="zombie"?"zombie":""}">
+<div class="sub-head"><div><div class="name">${esc(s.name)} <span class="pill ${pillCls}">${stt.label}</span></div><div class="cat">${esc(s.cat)}</div></div><div class="price">¥${s.price}<small>/月${priceNote}</small></div></div>
+<div class="sub-meta">下次续费：<b>${esc(s.renew)}</b>（${renewTxt}）${s.renewEstimated?" · 按每月续费估算":""}<br>${lastTxt}</div>
+<div class="sub-actions">
+<button class="btn soft" onclick="showSteps('${esc(s.name)}')">📋 退订步骤</button>
+<button class="btn ghost" onclick="markUsed('${esc(s.name)}')">✅ 今天用过</button>
+<button class="btn ghost" onclick="setLastUsed('${esc(s.name)}')">🗓 改使用日期</button>
+<button class="btn ghost" onclick="removeSub('${esc(s.name)}')">🗑 删除</button>
+</div></div>`;
+}).join("");
+}
+// 到期提醒（通知）
+if("Notification" in window&&Notification.permission==="granted"&&soon.length){
+try{new Notification("订阅审计小管家",{body:soon.map(s=>s.name+" "+(daysBetween(s.renew,todayStr())===0?"今天":daysBetween(s.renew,todayStr())+"天后")+"续费 ¥"+s.price).join("；")});}catch(e){}
+}
+}
+
+/* ============ 退订步骤弹窗 ============ */
+function showSteps(name){
+const k=kbLookup(name);
+const via=k?k.via:["alipay","wechat","apple","app"];
+$("modalTitle").textContent="退订「"+name+"」";
+$("modalSub").textContent="按扣费渠道选一种照着做即可（通常 1 分钟搞定）";
+$("modalBody").innerHTML=via.map(ch=>{
+return `<div class="chan">📍 ${CHAN_NAME[ch]}</div><ol>${cancelSteps(name,ch).map(s=>`<li>${esc(s)}</li>`).join("")}</ol>`;
+}).join("");
+$("modalBg").classList.add("open");
+}
+$("modalClose").onclick=()=>$("modalBg").classList.remove("open");
+$("modalBg").onclick=e=>{if(e.target===$("modalBg"))$("modalBg").classList.remove("open");};
+
+function markUsed(name){
+const s=subs.find(x=>x.name===name);if(!s)return;
+s.lastUsed=todayStr();saveSubs();render();toast("已记录：今天用过「"+name+"」");
+}
+function setLastUsed(name){
+const v=prompt("请输入「"+name+"」最近一次使用的日期（YYYY-MM-DD），不知道请留空取消：",todayStr());
+if(v===null)return;
+const s=subs.find(x=>x.name===name);if(!s)return;
+if(/^\d{4}-\d{2}-\d{2}$/.test(v.trim())){s.lastUsed=v.trim();saveSubs();render();toast("已更新使用日期");}
+else toast("日期格式不对，未修改");
+}
+function removeSub(name){
+if(!confirm("确定删除「"+name+"」吗？"))return;
+subs=subs.filter(x=>x.name!==name);saveSubs();render();toast("已删除「"+name+"」");
+}
+
+/* ============ 导入：解析粘贴文本 ============ */
+function addParsed(items,srcLabel){
+let added=0,skipped=0;
+for(const it of items){
+if(subs.some(s=>s.name===it.name)){skipped++;continue;}
+subs.push(it);added++;
+}
+saveSubs();render();
+if(added===0)toast(skipped>0?"这些订阅已经在列表里了":"没有识别出任何订阅，换种写法或手动添加试试");
+else toast("识别出 "+added+" 项订阅"+(skipped>0?"（"+skipped+" 项已存在，跳过）":"")+"，来自"+srcLabel);
+}
+$("btnParse").onclick=()=>{
+const t=$("pasteBox").value.trim();
+if(!t){toast("请先粘贴账单文字");return;}
+addParsed(parseBillText(t),"粘贴的账单");
+};
+$("btnClearPaste").onclick=()=>{$("pasteBox").value="";};
+$("btnDemo").onclick=()=>{
+const items=parseBillText(demoBillText());
+const off=demoUsageOffsets();const now=new Date();
+items.forEach(it=>{const d=off[it.name];if(d!==undefined){const dt=new Date(now.getTime()-d*864e5);it.lastUsed=fmtDate(dt);}});
+$("pasteBox").value=demoBillText();
+addParsed(items,"演示账单");
+toast("已载入演示账单：8 项订阅，含 3 个僵尸订阅，体验退订清单和月度账单吧");
+};
+
+/* ============ 拍照 OCR（Tesseract.js CDN，失败则降级） ============ */
+function loadTesseract(){
+return new Promise((res,rej)=>{
+if(window.Tesseract)return res(window.Tesseract);
+const sc=document.createElement("script");
+sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+sc.onload=()=>res(window.Tesseract);
+sc.onerror=()=>rej(new Error("OCR 组件加载失败（可能没联网）"));
+document.head.appendChild(sc);
+});
+}
+$("photoInput").addEventListener("change",async e=>{
+const f=e.target.files[0];if(!f)return;
+$("ocrBox").style.display="block";$("ocrWarn").style.display="none";
+$("ocrStatus").textContent="正在识别图片…（首次使用需联网加载 OCR 组件，约 10–20 秒）";
+$("ocrBar").style.width="15%";
+try{
+const T=await loadTesseract();
+const worker=await T.createWorker(["chi_sim","eng"],1,{logger:m=>{
+if(m.status==="recognizing text"){$("ocrBar").style.width=Math.round(m.progress*100)+"%";$("ocrStatus").textContent="正在识别文字… "+Math.round(m.progress*100)+"%";}
+}});
+const {data}=await worker.recognize(f);
+await worker.terminate();
+$("ocrBar").style.width="100%";
+const text=(data.text||"").trim();
+$("ocrBox").style.display="none";
+if(!text){$("ocrWarn").style.display="block";$("ocrWarn").textContent="图片里没识别出文字。试试光线好一点的照片，或直接粘贴账单文字、点“用演示账单体验”。";return;}
+$("pasteBox").value=text;
+const items=parseBillText(text);
+if(!items.length){$("ocrWarn").style.display="block";$("ocrWarn").textContent="识别出了文字，但没匹配到已知订阅。识别到的文字已填入下方文本框，你可以检查后手动添加。";return;}
+addParsed(items,"照片识别");
+}catch(err){
+$("ocrBox").style.display="none";
+$("ocrWarn").style.display="block";
+$("ocrWarn").textContent="照片识别暂不可用（"+err.message+"）。别急：直接粘贴扣费短信或账单文字也能识别，或点“用演示账单体验”。";
+}
+e.target.value="";
+});
+
+/* ============ 手动添加 ============ */
+$("btnAdd").onclick=()=>{
+const name=$("mName").value.trim();
+const price=parseFloat($("mPrice").value);
+if(!name){toast("请填写订阅名称");return;}
+if(!(price>=0)){toast("请填写每月费用");return;}
+if(subs.some(s=>s.name===name)){toast("「"+name+"」已在列表里");return;}
+const k=kbLookup(name);
+subs.push({name,cat:k?k.cat:"其他",price,priceFromText:true,
+renew:$("mRenew").value||fmtDate(new Date(Date.now()+30*864e5)),
+renewEstimated:!$("mRenew").value,lastUsed:$("mLast").value||null,source:"manual"});
+saveSubs();render();
+$("mName").value="";$("mPrice").value="";$("mRenew").value="";$("mLast").value="";
+toast("已添加「"+name+"」");
+};
+
+/* ============ 僵尸退订清单 ============ */
+$("btnZombiePlan").onclick=()=>{
+const zombies=subs.filter(s=>subStatus(s).key==="zombie");
+if(!zombies.length){toast("当前没有僵尸订阅");return;}
+const box=$("zombiePlan");box.style.display="block";
+box.innerHTML=`<pre class="report">${esc(zombiePlanText(zombies))}</pre>
+<div class="btnrow"><button class="btn soft small" onclick="copyText(zombiePlanText(subs.filter(s=>subStatus(s).key==='zombie')),'退订清单已复制')">📋 复制清单</button></div>`;
+};
+function zombiePlanText(zombies){
+const total=zombies.reduce((a,s)=>a+s.price,0);
+let t="🧟 僵尸订阅退订清单（订阅审计小管家生成）\n";
+t+="共 "+zombies.length+" 项，每月白扣 ¥"+total.toFixed(2).replace(/\.00$/,"")+"，一年 ¥"+(total*12).toFixed(0)+"。\n\n";
+zombies.forEach((s,i)=>{
+const idle=daysBetween(todayStr(),s.lastUsed);
+t+=""+(i+1)+". "+s.name+"（¥"+s.price+"/月，已 "+idle+" 天没用，下次续费 "+s.renew+"）\n";
+const k=kbLookup(s.name);const ch=(k&&k.via[0])||"alipay";
+t+=" 最快退订（"+CHAN_NAME[ch]+"）："+cancelSteps(s.name,ch).join(" → ")+"\n\n";
+});
+t+="退订后当期权益一般保留到已付费周期结束，不会立刻失效。";
+return t;
+}
+function copyText(txt,okMsg){
+if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(()=>toast(okMsg)).catch(()=>fallbackCopy(txt,okMsg));}
+else fallbackCopy(txt,okMsg);
+}
+function fallbackCopy(txt,okMsg){
+const ta=document.createElement("textarea");ta.value=txt;document.body.appendChild(ta);ta.select();
+try{document.execCommand("copy");toast(okMsg);}catch(e){toast("复制失败，请手动选中复制");}
+document.body.removeChild(ta);
+}
+
+/* ============ 月度账单 ============ */
+function reportText(){
+const st=stats();const now=new Date();
+const ym=now.getFullYear()+"年"+(now.getMonth()+1)+"月";
+let t="🧾 "+ym+" 订阅账单（订阅审计小管家）\n";
+t+="——————————————\n";
+t+="订阅总数："+st.count+" 项\n";
+t+="本月合计：¥"+st.month.toFixed(2).replace(/\.00$/,"")+"\n";
+t+="一年合计：¥"+st.year.toFixed(0)+"\n\n";
+t+="\n";
+[...subs].sort((a,b)=>b.price-a.price).forEach(s=>{
+const stt=subStatus(s);
+t+="· "+s.name+" ¥"+s.price+"/月（"+s.cat+"，下次续费 "+s.renew+"）"+(stt.key==="zombie"?" ← 僵尸订阅":"")+"\n";
+});
+const zombies=subs.filter(s=>subStatus(s).key==="zombie");
+if(zombies.length){
+t+="\n\n";
+t+="僵尸订阅 "+zombies.length+" 项："+zombies.map(s=>s.name).join("、")+"\n";
+t+="退订后每月省 ¥"+st.zAmt.toFixed(2).replace(/\.00$/,"")+"，一年省 ¥"+st.zYear.toFixed(0)+"\n";
+}
+const soon=subs.filter(s=>{const d=daysBetween(s.renew,todayStr());return d>=0&&d<=3;});
+if(soon.length){
+t+="\n\n";
+soon.forEach(s=>{t+="· "+s.name+" "+s.renew+" 续费 ¥"+s.price+"\n";});
+}
+t+="\n由订阅审计小管家生成 · 数据仅保存在本机";
+return t;
+}
+$("btnReport").onclick=()=>{
+if(!subs.length){toast("还没有订阅数据，先导入账单吧");return;}
+$("reportBox").style.display="block";
+$("reportText").textContent=reportText();
+$("btnCopyReport").style.display="inline-block";
+toast("本月账单已生成");
+};
+$("btnCopyReport").onclick=()=>copyText(reportText(),"账单文字已复制");
+
+/* ============ 通知与数据管理 ============ */
+$("btnNotify").onclick=()=>{
+if(!("Notification" in window)){toast("当前浏览器不支持通知");return;}
+Notification.requestPermission().then(p=>{
+toast(p==="granted"?"已开启到期提醒":"未开启通知权限，提醒仍会在打开本页时显示");
+});
+};
+$("btnExport").onclick=()=>{
+if(!subs.length){toast("还没有数据可导出");return;}
+const blob=new Blob([JSON.stringify(subs,null,2)],{type:"application/json"});
+const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+a.download="我的订阅数据.json";a.click();URL.revokeObjectURL(a.href);
+toast("已导出订阅数据");
+};
+$("btnClearAll").onclick=()=>{
+if(!confirm("确定清空全部订阅数据吗？此操作不可恢复。"))return;
+subs=[];saveSubs();render();$("reportBox").style.display="none";$("btnCopyReport").style.display="none";
+toast("已清空");
+};
+
+/* ============ 初始化 ============ */
+loadSubs();
+render();
+</script>
+</body>
+</html>
